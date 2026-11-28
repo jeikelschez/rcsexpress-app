@@ -5309,9 +5309,11 @@ export default {
               .then((res) => {
                 this.form.id = res.data.id;
               })
-              .catch(() => {
+              .catch((err) => {
                 errorMessage =
-                  "Error del Sistema. Problemas al crear los datos Generales de la Guía. Comuníquese con el proveedor del Sistemas...";
+                  err.response && err.response.status == 409
+                    ? err.response.data.message
+                    : "Error del Sistema. Problemas al crear los datos Generales de la Guía. Comuníquese con el proveedor del Sistemas...";
                 return stopFuction;
               });
           }

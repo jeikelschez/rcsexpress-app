@@ -1937,11 +1937,13 @@ export default {
               Authorization: `Bearer ${LocalStorage.getItem("token")}`,
             },
           })
-          .catch(() => {
+          .catch((err) => {
             this.errorMessage(
-              "Error del Sistema. Problemas al crear la Guía" +
-                this.datos[i].nro_guia +
-                ". Comuníquese con el proveedor del Sistemas..."
+              err.response && err.response.status == 409
+                ? err.response.data.message
+                : "Error del Sistema. Problemas al crear la Guía" +
+                    this.datos[i].nro_guia +
+                    ". Comuníquese con el proveedor del Sistemas..."
             );
             this.loadingPage = false;
             return;
