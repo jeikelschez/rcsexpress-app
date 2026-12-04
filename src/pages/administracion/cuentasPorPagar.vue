@@ -212,7 +212,7 @@
             @click="islrDialog = true"
             style="margin-right: 15px"
             :disable="
-              !this.form.nro_documento || this.form.total_documento == '0,00'
+              !this.form.nro_documento || montosPantalla.total == 0
                 ? true
                 : false
             "
@@ -236,7 +236,7 @@
               !this.form.nro_documento ||
               !this.form.nro_ctrl_doc ||
               this.gastos.length == 0 ||
-              this.form.total_documento == '0,00' ||
+              montosPantalla.total == 0 ||
               this.allowOption(2)
                 ? true
                 : false
@@ -571,7 +571,6 @@
                         ? true
                         : false
                     "
-                    @update:model-value="setImpuesto(1)"
                   >
                   </q-input>
                 </div>
@@ -594,7 +593,6 @@
                         ? true
                         : false
                     "
-                    @update:model-value="setImpuesto(2)"
                   >
                   </q-input>
                 </div>
@@ -649,11 +647,10 @@
                 <div class="col-md-2 col-xs-12">
                   <q-input
                     outlined
-                    v-model="form.total_documento"
+                    :model-value="fmtMonto(montosPantalla.total)"
                     label="Total Documento"
                     hint=""
                     dense
-                    v-money="money"
                     input-class="text-right"
                     style="padding-bottom: 10px"
                     :readonly="true"
@@ -731,11 +728,10 @@
                 <div class="col-md-2 col-xs-12">
                   <q-input
                     outlined
-                    v-model="form.saldo_retenido"
+                    :model-value="fmtMonto(montosPantalla.ret)"
                     label="Monto a Retener"
                     hint=""
                     dense
-                    v-money="money"
                     input-class="text-right"
                     style="padding-bottom: 10px"
                     class="pcform"
@@ -747,11 +743,10 @@
                 <div class="col-md-2 col-xs-12">
                   <q-input
                     outlined
-                    v-model="form.saldo_documento"
+                    :model-value="fmtMonto(montosPantalla.saldo)"
                     label="Saldo"
                     hint=""
                     dense
-                    v-money="money"
                     input-class="text-right"
                     style="padding-bottom: 10px"
                     lazy-rules
@@ -1817,6 +1812,25 @@ export default {
       },
     });
   },
+  watch: {
+    // El IVA se recalcula cuando la base ya cambio (no en el evento de la
+    // tecla, donde v-money todavia no actualizo el modelo)
+    "form.monto_base_nacional"() {
+      this.setImpuesto(1);
+    },
+    "form.monto_base_intern"() {
+      this.setImpuesto(2);
+    },
+  },
+  computed: {
+    // Total, saldo y monto a retener que se muestran en pantalla. Se calculan
+    // de los montos del documento en vez de mostrarse con v-money: la
+    // directiva reescribia estos campos con el valor anterior (una tecla atras)
+    montosPantalla() {
+      const { mto_doc, saldo_doc, monto_ret } = this.calcularMontos();
+      return { total: mto_doc, saldo: saldo_doc, ret: monto_ret };
+    },
+  },
   methods: {
     // Metodos para Filtrar Selects
     filterArray(val, update, pagina, array, element) {
@@ -2672,24 +2686,24 @@ export default {
       }
       if (recalcular) {
         if (tipo == 1) {
-          this.form.monto_imp_nacional = (
-            (this.parseFloatN(this.curReplace(this.form.monto_base_nacional)) *
-              parseFloat(this.iva)) /
-            10
+          // Se llama desde un watcher, con la base ya actualizada: el IVA es
+          // base * % / 100 (antes /10, que compensaba leer la base sin su
+          // ultimo digito y fallaba al borrar cifras)
+          const n = (v) => this.parseFloatN(this.curReplace(String(v ?? "0")));
+          const imp = (
+            (n(this.form.monto_base_nacional) * (parseFloat(this.iva) || 0)) /
+            100
           ).toFixed(2);
-          this.form.base_imponible_retencion = (
-            (this.parseFloatN(this.curReplace(this.form.monto_base_nacional)) *
-              parseFloat(this.iva)) /
-            10
-          ).toFixed(2);
+          this.form.monto_imp_nacional = imp;
+          this.form.base_imponible_retencion = imp;
           // El campo Base Imponible Ret. es de solo lectura: no hay que
           // depender de su evento para recalcular el monto a retener
           this.setBaseRetencion();
         } else {
           this.form.monto_imp_intern = (
-            (this.parseFloatN(this.curReplace(this.form.monto_base_intern)) *
-              parseFloat(this.imp_intern)) /
-            10
+            (this.parseFloatN(this.curReplace(String(this.form.monto_base_intern ?? "0"))) *
+              (parseFloat(this.imp_intern) || 0)) /
+            100
           ).toFixed(2);
         }
         this.calculaTotales();
@@ -2721,6 +2735,15 @@ export default {
     // valor de la cuenta registrada anteriormente en la misma pantalla, por eso
     // al guardar o pagar no se leen de ellos sino que se calculan aqui
     recalcularMontos() {
+      const { mto_doc, saldo_doc, monto_ret } = this.calcularMontos();
+      this.form.total_documento = mto_doc.toFixed(2);
+      this.form.saldo_documento = saldo_doc.toFixed(2);
+      this.form.saldo_retenido = monto_ret.toFixed(2);
+      return { mto_doc, saldo_doc, monto_ret };
+    },
+    // Calcula total, saldo y monto a retener sin modificar el formulario
+    // (lo usa tambien la pantalla, via la propiedad computada montosPantalla)
+    calcularMontos() {
       const n = (v) => this.parseFloatN(this.curReplace(String(v ?? "0")));
       const mto_doc = this.parseFloatN(
         n(this.form.monto_exento) +
@@ -2742,13 +2765,17 @@ export default {
       }
       const monto_ret = this.parseFloatN(
         (n(this.form.base_imponible_retencion) *
-          this.form.selectedPorc.value) /
+          (Number(this.form.selectedPorc?.value) || 0)) /
           100
       );
-      this.form.total_documento = mto_doc.toFixed(2);
-      this.form.saldo_documento = saldo_doc.toFixed(2);
-      this.form.saldo_retenido = monto_ret.toFixed(2);
       return { mto_doc, saldo_doc, monto_ret };
+    },
+    // Formato de moneda para los campos calculados de solo lectura
+    fmtMonto(valor) {
+      return (Number(valor) || 0).toLocaleString("de-DE", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
     },
     // Metodo para calcular los totales
     async calculaTotales() {
