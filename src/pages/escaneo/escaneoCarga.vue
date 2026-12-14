@@ -1,5 +1,9 @@
 <template>
-  <q-page class="q-pa-sm" style="max-width: 640px; margin: 0 auto">
+  <!-- En PC (con lector físico) la página es más ancha y va en dos columnas -->
+  <q-page
+    :class="esPC ? 'q-pa-md' : 'q-pa-sm'"
+    :style="{ maxWidth: esPC ? '1280px' : '640px', margin: '0 auto' }"
+  >
     <!-- Aviso grande arriba tras cada escaneo; se oculta solo (o al tocarlo) -->
     <transition name="aviso">
       <div
@@ -20,7 +24,8 @@
     </transition>
 
     <!-- ====== Sin carga activa: crear una ====== -->
-    <template v-if="!carga">
+    <div v-if="!carga" :class="esPC ? 'row q-col-gutter-md items-start' : ''">
+      <div :class="esPC ? 'col-12 col-md-5' : ''">
       <q-card flat bordered>
         <q-card-section class="q-pb-sm">
           <div class="text-subtitle1 text-weight-medium">Nueva carga</div>
@@ -99,9 +104,16 @@
           />
         </q-card-actions>
       </q-card>
+      </div>
 
       <!-- Cargas abiertas para re-entrar -->
-      <q-card v-if="cargasAbiertas.length" flat bordered class="q-mt-md">
+      <div :class="esPC ? 'col-12 col-md-7' : ''">
+      <q-card
+        v-if="cargasAbiertas.length"
+        flat
+        bordered
+        :class="esPC ? '' : 'q-mt-md'"
+      >
         <q-card-section class="q-pb-none">
           <div class="text-subtitle1 text-weight-medium">Cargas abiertas</div>
           <div class="text-caption text-grey-7">
@@ -159,10 +171,13 @@
           </q-item>
         </q-list>
       </q-card>
-    </template>
+      </div>
+    </div>
 
     <!-- ====== Carga activa ====== -->
-    <template v-else>
+    <div v-else :class="esPC ? 'row q-col-gutter-md items-start' : ''">
+      <!-- En PC: resumen y lector a la izquierda (fijos al bajar por la lista) -->
+      <div :class="esPC ? 'col-12 col-md-5 columna-fija' : ''">
       <q-card flat bordered class="q-mb-sm">
         <q-card-section class="row items-center no-wrap q-pb-xs">
           <q-btn
@@ -245,8 +260,39 @@
       <!-- Lector -->
       <q-card flat bordered class="q-mb-sm">
         <q-card-section class="q-pt-sm">
+          <!-- PC: lector físico (modo teclado). Si la ventana pierde el foco
+               las lecturas no llegan a la página, así que se avisa -->
+          <div
+            v-if="esPC"
+            class="lector-pc text-center"
+            :class="[
+              aviso ? 'marco-' + aviso.tipo : '',
+              pcFoco ? '' : 'lector-sin-foco',
+            ]"
+            @click="enfocarPagina"
+          >
+            <q-icon
+              :name="pcFoco ? 'qr_code_scanner' : 'ads_click'"
+              size="64px"
+              :color="pcFoco ? 'primary' : 'orange-8'"
+            />
+            <div class="text-h6 q-mt-sm">
+              {{ pcFoco ? "Listo para escanear" : "Hacé clic aquí para seguir escaneando" }}
+            </div>
+            <div class="text-body2 text-grey-7">
+              {{
+                pcFoco
+                  ? "Usá el lector en cualquier momento, no hace falta tocar la pantalla."
+                  : "La ventana perdió el foco y las lecturas no llegan al sistema."
+              }}
+            </div>
+          </div>
           <!-- El borde se pinta del color del último resultado mientras dura el aviso -->
-          <div class="reader-marco" :class="aviso ? 'marco-' + aviso.tipo : ''">
+          <div
+            v-else
+            class="reader-marco"
+            :class="aviso ? 'marco-' + aviso.tipo : ''"
+          >
             <div class="reader-ventana">
               <div
                 id="reader"
@@ -370,8 +416,10 @@
           </template>
         </q-card-section>
       </q-card>
+      </div>
 
       <!-- Bultos por destino -->
+      <div :class="esPC ? 'col-12 col-md-7' : ''">
       <q-card flat bordered>
         <q-card-section class="q-pb-xs">
           <div class="text-subtitle1 text-weight-medium">Bultos escaneados</div>
@@ -459,6 +507,7 @@
 
       <!-- Espacio para que el FAB no tape el último bulto -->
       <div style="height: 76px"></div>
+      </div>
 
       <!-- Acción final flotante: cerrar carga -->
       <q-page-sticky position="bottom-right" :offset="[18, 18]">
@@ -479,7 +528,7 @@
           </q-tooltip>
         </q-btn>
       </q-page-sticky>
-    </template>
+    </div>
   </q-page>
 </template>
 
@@ -519,9 +568,16 @@ export default {
       zoomMax: 1,
       torch: false,
       torchOk: false,
+      // PC: la ventana tiene el foco (si no, el lector escribe en otra parte)
+      pcFoco: true,
     };
   },
   computed: {
+    // En PC se escanea con lector físico (USB, modo teclado) y no se abre la
+    // cámara; en teléfono/tablet se usa la cámara como siempre
+    esPC() {
+      return !!this.$q.platform.is.desktop;
+    },
     // Destino -> guías -> bultos. El total de una guía es su set esperado
     // (vía oficina) o sus piezas (vía almacén, donde solo están los escaneados)
     grupos() {
@@ -618,6 +674,13 @@ export default {
     // Reanudar una carga abierta si quedó registrada en este dispositivo
     const actual = LocalStorage.getItem("ccActual");
     if (actual) this.cargarCarga(actual);
+    if (this.esPC) {
+      // En captura: el Enter del lector se intercepta antes que nadie
+      window.addEventListener("keydown", this.onTeclaLector, true);
+      window.addEventListener("focus", this.onFocoVentana);
+      window.addEventListener("blur", this.onFocoVentana);
+      this.pcFoco = document.hasFocus();
+    }
   },
   watch: {
     // El resultado OK (verde) es fugaz; los errores quedan hasta el próximo
@@ -640,6 +703,9 @@ export default {
     clearTimeout(this._ultimoTimer);
     this.detenerDetectorNativo();
     this.stopCamera();
+    window.removeEventListener("keydown", this.onTeclaLector, true);
+    window.removeEventListener("focus", this.onFocoVentana);
+    window.removeEventListener("blur", this.onFocoVentana);
   },
   methods: {
     headers() {
@@ -738,7 +804,7 @@ export default {
     },
     // Inicia la cámara automáticamente al entrar a una carga
     autoEscaneo() {
-      if (this.scanning) return;
+      if (this.esPC || this.scanning) return;
       this.$nextTick(() => {
         this.startCamera();
       });
@@ -975,6 +1041,65 @@ export default {
         });
         this.torch = !this.torch;
       } catch (e) {}
+    },
+    // ----- Lector físico en PC -----
+    // El lector "teclea" el código muy rápido y termina con Enter. Se junta
+    // lo que llega en ráfaga (menos de 100 ms entre teclas); una persona
+    // escribiendo no forma la ráfaga y su Enter sigue normal.
+    onTeclaLector(e) {
+      if (!this.carga || e.ctrlKey || e.altKey || e.metaKey) return;
+      const now = performance.now();
+      const b = this._lector || (this._lector = { txt: "", ts: 0 });
+      if (now - b.ts > 100) b.txt = "";
+      b.ts = now;
+      if (e.key !== "Enter") {
+        if (e.key && e.key.length === 1) b.txt += e.key;
+        return;
+      }
+      const txt = b.txt;
+      b.txt = "";
+      if (txt.length < 4) return;
+      // Es una lectura: que el Enter no confirme diálogos ni envíe campos
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (document.querySelector(".q-dialog")) {
+        this.ultimoStatus = "ERROR";
+        this.ultimo = {
+          titulo: "Lectura ignorada",
+          detalle: "Cerrá el cuadro de diálogo y volvé a escanear",
+        };
+        this.senal("error", "block", this.ultimo);
+        return;
+      }
+      // Si el foco estaba en la entrada manual, el código quedó escrito ahí
+      if (this.isEditable(e.target)) this.manualCodigo = "";
+      const c = this.normalizarLectura(txt);
+      if (!c) return;
+      if (/^\d{1,12}$/.test(c)) this.confirmarGuiaCompleta(c);
+      else this.onScan(c);
+    },
+    // Si el idioma del teclado del lector no coincide con el de la PC, el
+    // guion de "RCS-440515731-03" puede llegar como ' ? / u otro signo:
+    // cualquier separador cuenta como guion
+    normalizarLectura(txt) {
+      return String(txt || "")
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    },
+    isEditable(el) {
+      if (!el) return false;
+      const tag = (el.tagName || "").toUpperCase();
+      return tag === "INPUT" || tag === "TEXTAREA" || !!el.isContentEditable;
+    },
+    onFocoVentana() {
+      this.pcFoco = document.hasFocus();
+    },
+    enfocarPagina() {
+      window.focus();
+      if (this.isEditable(document.activeElement)) document.activeElement.blur();
+      this.pcFoco = document.hasFocus();
     },
     onScan(decodedText) {
       const now = Date.now();
@@ -1634,6 +1759,33 @@ export default {
 }
 .marco-error {
   border-color: #c10015;
+}
+.lector-pc {
+  padding: 28px 16px;
+  border: 5px solid #e0e0e0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.lector-sin-foco {
+  border-color: #f2c037;
+  background: #fff8e1;
+}
+.lector-pc.marco-ok {
+  border-color: #21ba45;
+}
+.lector-pc.marco-dup {
+  border-color: #1976d2;
+}
+.lector-pc.marco-error {
+  border-color: #c10015;
+}
+/* PC: el resumen y el lector quedan a la vista al bajar por la lista */
+@media (min-width: 1024px) {
+  .columna-fija {
+    position: sticky;
+    top: 62px;
+  }
 }
 .text-mono {
   font-family: ui-monospace, Consolas, monospace;
