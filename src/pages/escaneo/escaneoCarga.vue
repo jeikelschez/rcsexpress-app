@@ -92,6 +92,33 @@
               </q-item>
             </template>
           </q-select>
+
+          <!-- Zonas prefijadas (opcional): los bultos de otra zona se
+               registran igual, marcados "fuera de ruta" -->
+          <q-select
+            v-model="selZonas"
+            :options="zonasOpt"
+            :option-label="etiquetaZona"
+            option-value="id"
+            label="Zonas (opcional)"
+            outlined
+            dense
+            multiple
+            use-chips
+            use-input
+            input-debounce="200"
+            @filter="
+              (val, update) =>
+                filtrar(val, update, 'zonas', 'zonasOpt', 'nb_zona')
+            "
+          >
+            <template v-slot:prepend><q-icon name="place" /></template>
+            <template v-slot:no-option>
+              <q-item>
+                <q-item-section class="text-grey">Sin resultados</q-item-section>
+              </q-item>
+            </template>
+          </q-select>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn
@@ -207,6 +234,12 @@
           <q-btn flat round dense icon="more_vert" class="q-ml-xs">
             <q-menu anchor="bottom right" self="top right">
               <q-list style="min-width: 200px">
+                <q-item clickable v-close-popup @click="abrirZonas">
+                  <q-item-section avatar>
+                    <q-icon name="place" color="orange-8" />
+                  </q-item-section>
+                  <q-item-section>Zonas de la carga</q-item-section>
+                </q-item>
                 <q-item clickable v-close-popup @click="agregarEsperada">
                   <q-item-section avatar>
                     <q-icon name="playlist_add" color="primary" />
@@ -230,6 +263,22 @@
               </q-list>
             </q-menu>
           </q-btn>
+        </q-card-section>
+        <!-- Zonas prefijadas de la carga -->
+        <q-card-section v-if="zonasCarga.length" class="q-pt-none q-pb-xs">
+          <q-chip
+            v-for="z in zonasCarga"
+            :key="z.id"
+            dense
+            size="sm"
+            icon="place"
+            color="orange-1"
+            text-color="orange-10"
+            clickable
+            @click="abrirZonas"
+          >
+            {{ z.nb_zona }}
+          </q-chip>
         </q-card-section>
         <q-separator />
         <q-card-section class="row text-center q-py-sm">
@@ -454,6 +503,12 @@
                     <q-item-label class="text-mono">Guía {{ gu.nro }}</q-item-label>
                     <q-item-label caption>
                       {{ gu.esc }} de {{ gu.total }} bulto(s)
+                      <q-badge
+                        v-if="gu.fuera"
+                        color="orange-8"
+                        label="Fuera de ruta"
+                        class="q-ml-xs"
+                      />
                     </q-item-label>
                   </q-item-section>
                 </template>
@@ -474,7 +529,15 @@
                 </q-item-section>
                 <q-item-section>
                   <q-item-label class="text-mono">{{ b.codigo }}</q-item-label>
-                  <q-item-label caption>{{ b.fecha_hora }}</q-item-label>
+                  <q-item-label caption>
+                    {{ b.fecha_hora }}
+                    <q-badge
+                      v-if="b.fuera_ruta"
+                      color="orange-8"
+                      label="Fuera de ruta"
+                      class="q-ml-xs"
+                    />
+                  </q-item-label>
                 </q-item-section>
                 <q-item-section side>
                   <q-icon name="info_outline" color="grey-6" />
@@ -504,6 +567,52 @@
           </q-list>
         </template>
       </q-card>
+
+      <!-- Editar las zonas prefijadas de la carga -->
+      <q-dialog v-model="dlgZonas">
+        <q-card style="width: 100%; max-width: 520px">
+          <q-card-section class="text-h6 q-pb-sm">Zonas de la carga</q-card-section>
+          <q-card-section class="q-pt-none">
+            <div class="text-caption text-grey-7 q-mb-sm">
+              Los bultos de otras zonas se registran igual, marcados como
+              "fuera de ruta". Sin zonas, no se marca nada.
+            </div>
+            <q-select
+              v-model="editZonas"
+              :options="zonasOpt"
+              :option-label="etiquetaZona"
+              option-value="id"
+              label="Zonas"
+              outlined
+              dense
+              multiple
+              use-chips
+              use-input
+              input-debounce="200"
+              @filter="
+                (val, update) =>
+                  filtrar(val, update, 'zonas', 'zonasOpt', 'nb_zona')
+              "
+            >
+              <template v-slot:prepend><q-icon name="place" /></template>
+              <template v-slot:no-option>
+                <q-item>
+                  <q-item-section class="text-grey">Sin resultados</q-item-section>
+                </q-item>
+              </template>
+            </q-select>
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn flat label="Cancelar" v-close-popup />
+            <q-btn
+              color="primary"
+              label="Guardar"
+              :loading="guardandoZonas"
+              @click="guardarZonas"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
 
       <!-- Espacio para que el FAB no tape el último bulto -->
       <div style="height: 76px"></div>
@@ -552,6 +661,14 @@ export default {
       agentesOpt: [],
       selVehiculo: null,
       selChofer: null,
+      // Zonas prefijadas (opcionales)
+      zonas: [],
+      zonasOpt: [],
+      selZonas: [],
+      agenciasNombre: {},
+      dlgZonas: false,
+      editZonas: [],
+      guardandoZonas: false,
       cargando: false,
       scanning: false,
       scanner: null,
@@ -578,6 +695,9 @@ export default {
     esPC() {
       return !!this.$q.platform.is.desktop;
     },
+    zonasCarga() {
+      return (this.carga && this.carga.zonas_det) || [];
+    },
     // Destino -> guías -> bultos. El total de una guía es su set esperado
     // (vía oficina) o sus piezas (vía almacén, donde solo están los escaneados)
     grupos() {
@@ -600,6 +720,7 @@ export default {
         }
         porGuia[k].bultos.push(b);
         if (b.escaneado) porGuia[k].esc += 1;
+        if (b.fuera_ruta) porGuia[k].fuera = true;
       }
       Object.values(porGuia).forEach((gu) => {
         gu.bultos.sort((a, b) => (a.nro_bulto || 0) - (b.nro_bulto || 0));
@@ -646,6 +767,7 @@ export default {
       if (this.ultimoStatus === "RECHAZADO") return "bg-warning";
       if (this.ultimoStatus === "SOBRANTE") return "bg-negative";
       if (this.ultimoStatus === "DUPLICADO") return "bg-blue-7";
+      if (this.ultimoStatus === "FUERA_RUTA") return "bg-orange-8";
       return "bg-negative";
     },
     ultimoIcon() {
@@ -654,6 +776,7 @@ export default {
       if (this.ultimoStatus === "SOBRANTE") return "report_problem";
       if (this.ultimoStatus === "DUPLICADO") return "info";
       if (this.ultimoStatus === "EN_OTRA_CARGA") return "block";
+      if (this.ultimoStatus === "FUERA_RUTA") return "wrong_location";
       return "cancel";
     },
   },
@@ -749,6 +872,58 @@ export default {
         this.agentes = a.data && a.data.data ? a.data.data : a.data || [];
         this.agentesOpt = this.agentes;
       } catch (e) {}
+      // Hay zonas con el mismo nombre en varias agencias: se muestran juntas
+      try {
+        const ag = await api.get("/agencias", this.headers());
+        const lista = Array.isArray(ag.data) ? ag.data : ag.data.data || [];
+        const nombres = {};
+        lista.forEach((x) => {
+          nombres[x.id] = String(x.nb_agencia || "").split(",")[0].trim();
+        });
+        this.agenciasNombre = nombres;
+      } catch (e) {}
+      try {
+        const z = await api.get("/zonas", this.headers());
+        this.zonas = Array.isArray(z.data) ? z.data : z.data.data || [];
+        this.zonasOpt = this.zonas;
+      } catch (e) {}
+    },
+    etiquetaZona(z) {
+      if (!z) return "";
+      const ag = this.agenciasNombre[z.cod_agencia];
+      return ag && ag !== z.nb_zona ? `${z.nb_zona} · ${ag}` : z.nb_zona;
+    },
+    // Ids de zonas -> opciones del selector (o lo que mande el API si aún
+    // no cargó el catálogo)
+    opcionesDeZonas(lista) {
+      return (lista || []).map(
+        (z) => this.zonas.find((x) => x.id === z.id) || z
+      );
+    },
+    abrirZonas() {
+      this.editZonas = this.opcionesDeZonas(this.zonasCarga);
+      this.zonasOpt = this.zonas;
+      this.dlgZonas = true;
+    },
+    async guardarZonas() {
+      this.guardandoZonas = true;
+      try {
+        const res = await api.put(
+          `/controlcarga/${this.carga.id}`,
+          { zonas: this.editZonas.map((z) => z.id) },
+          this.headers()
+        );
+        // Vuelve la carga completa: las marcas "fuera de ruta" ya recalculadas
+        this.carga = res.data;
+        this.bultos = res.data.bultos || [];
+        this.piezas = res.data.piezas || {};
+        this.dlgZonas = false;
+        this.$q.notify({ color: "green", message: "Zonas actualizadas" });
+      } catch (e) {
+        this.notificarError(e);
+      } finally {
+        this.guardandoZonas = false;
+      }
     },
     filtrar(val, update, src, dst, field) {
       if (val === "") {
@@ -774,10 +949,11 @@ export default {
             cod_unidad: this.selVehiculo ? this.selVehiculo.id : null,
             cod_agente: this.selChofer ? this.selChofer.id : null,
             via: "ALMACEN",
+            zonas: this.selZonas.map((z) => z.id),
           },
           this.headers()
         );
-        this.carga = res.data;
+        this.carga = { ...res.data, zonas_det: this.selZonas.slice() };
         this.bultos = [];
         LocalStorage.set("ccActual", this.carga.id);
         this.marcarHistorial();
@@ -1315,7 +1491,14 @@ export default {
           this.carga.estado = "EN PROCESO";
         if (d.rechazados.length === 0) {
           if (deCheck) this.pitidoOk();
-          else {
+          else if (d.fuera_ruta) {
+            this.ultimoStatus = "FUERA_RUTA";
+            this.ultimo = {
+              titulo: `Fuera de ruta${destino}`,
+              detalle: `Guía ${nro} · ${d.ok.length} bulto(s) registrados y marcados`,
+            };
+            this.senal("warn", "wrong_location", this.ultimo);
+          } else {
             this.ultimoStatus = "OK";
             this.ultimo = {
               titulo: `OK · ${d.ok.length} bulto(s)${destino}`,
@@ -1503,7 +1686,16 @@ export default {
           const tot = g && g.total_piezas ? " de " + g.total_piezas : "";
           // Desde un check basta el pitido: el check marcado ya es el aviso
           if (deCheck) this.pitidoOk();
-          else
+          else if (data.fuera_ruta) {
+            // Se registró, pero va a una zona que no está entre las de la
+            // carga: alerta de error y aviso naranja que no se borra solo
+            this.ultimoStatus = "FUERA_RUTA";
+            this.ultimo = {
+              titulo: "Fuera de ruta · " + (g ? g.destino || "" : ""),
+              detalle: `Bulto ${van}${tot} · Guía ${nro} (quedó registrado y marcado)`,
+            };
+            this.senal("warn", "wrong_location", this.ultimo);
+          } else
             this.senal("ok", "check_circle", {
               titulo: `Bulto ${van}${tot}` + (g && g.destino ? " · " + g.destino : ""),
               detalle: "Guía " + nro,
@@ -1531,7 +1723,7 @@ export default {
       this.vibrar(tipo);
       clearTimeout(this._avisoTimer);
       this.aviso = { tipo, icon, titulo, detalle, n: Date.now() };
-      const ms = { ok: 1500, dup: 2000, error: 3500 }[tipo];
+      const ms = { ok: 1500, dup: 2000, error: 3500, warn: 3500 }[tipo];
       this._avisoTimer = setTimeout(this.ocultarAviso, ms);
     },
     ocultarAviso() {
@@ -1543,7 +1735,7 @@ export default {
     vibrar(tipo) {
       try {
         if (!navigator.vibrate) return;
-        const p = { ok: [80], dup: [80, 90, 80], error: [450] }[tipo];
+        const p = { ok: [80], dup: [80, 90, 80], error: [450], warn: [450] }[tipo];
         navigator.vibrate(p);
       } catch (e) {}
     },
@@ -1625,6 +1817,7 @@ export default {
       this.ultimo = null;
       this.selVehiculo = null;
       this.selChofer = null;
+      this.selZonas = [];
       this.cargarAbiertas();
     },
     // Señal auditiva según el resultado del escaneo:
@@ -1712,6 +1905,13 @@ export default {
 }
 .aviso-error {
   background: #c10015;
+}
+.aviso-warn {
+  background: #f57c00;
+}
+.marco-warn,
+.lector-pc.marco-warn {
+  border-color: #f57c00;
 }
 .aviso-enter-active,
 .aviso-leave-active {

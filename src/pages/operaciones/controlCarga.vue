@@ -314,6 +314,28 @@
             <q-chip dense icon="place"
               >{{ gruposDetalle.length }} destino(s)</q-chip
             >
+            <q-chip
+              v-if="resumen.fueraRuta"
+              dense
+              icon="wrong_location"
+              color="orange-2"
+              text-color="orange-10"
+              >{{ resumen.fueraRuta }} fuera de ruta</q-chip
+            >
+          </div>
+          <!-- Zonas prefijadas por el almacén al crear la carga (opcional) -->
+          <div v-if="carga.zonas_det && carga.zonas_det.length" class="q-mt-sm">
+            <span class="text-caption text-grey q-mr-sm">Zonas de la carga:</span>
+            <q-chip
+              v-for="z in carga.zonas_det"
+              :key="z.id"
+              dense
+              size="sm"
+              icon="place"
+              color="orange-1"
+              text-color="orange-10"
+              >{{ z.nb_zona }}</q-chip
+            >
           </div>
         </q-card-section>
         <q-card-section
@@ -345,7 +367,15 @@
               </thead>
               <tbody>
                 <tr v-for="gu in g.guias" :key="gu.nro_documento">
-                  <td>{{ gu.nro_documento }}</td>
+                  <td>
+                    {{ gu.nro_documento }}
+                    <q-badge
+                      v-if="gu.fueraRuta"
+                      color="orange-8"
+                      label="Fuera de ruta"
+                      class="q-ml-xs"
+                    />
+                  </td>
                   <td class="text-right">
                     <span
                       :class="
@@ -449,6 +479,12 @@ export default {
           field: "faltantes",
           align: "right",
         },
+        {
+          name: "fuera_ruta",
+          label: "Fuera de ruta",
+          field: "fuera_ruta",
+          align: "right",
+        },
       ],
       estados: [
         { label: "TODOS", value: "" },
@@ -496,6 +532,7 @@ export default {
           bultos: bultos.length,
           escaneados,
           faltantes: bultos.length - escaneados,
+          fuera_ruta: bultos.filter((b) => b.fuera_ruta).length || "",
           guias: new Set(bultos.map((b) => b.nro_documento)).size,
         };
       });
@@ -516,10 +553,12 @@ export default {
             escaneados: 0,
             faltantes: [],
             ultimo: null,
+            fueraRuta: false,
           };
         }
         const gu = g[b.nro_documento];
         gu.total++;
+        if (b.fuera_ruta) gu.fueraRuta = true;
         if (b.escaneado) {
           gu.escaneados++;
           gu.ultimo = b.fecha_hora + (b.usuario ? " · " + b.usuario : "");
@@ -549,6 +588,7 @@ export default {
         bultos: b.length,
         escaneados: esc,
         faltantes: b.length - esc,
+        fueraRuta: b.filter((x) => x.fuera_ruta).length,
       };
     },
   },
