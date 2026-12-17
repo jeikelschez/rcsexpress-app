@@ -2398,9 +2398,24 @@ export default {
           },
         })
         .then((res) => {
-          this.nro_documento = res.data.data[0].nro_documento;
-          this.nro_documento = this.parseFloatN(this.nro_documento) + 1;
+          // Agencia que factura por primera vez: no tiene factura anterior,
+          // arranca en 1 (antes fallaba y la pantalla se quedaba cargando)
+          const ultima = res.data.data && res.data.data[0];
+          this.nro_documento = ultima
+            ? this.parseFloatN(ultima.nro_documento) + 1
+            : 1;
+        })
+        .catch(() => {
+          this.nro_documento = 0;
         });
+
+      if (!this.nro_documento) {
+        this.errorMessage(
+          "No se pudo obtener el número de la factura. Intente de nuevo."
+        );
+        this.loading = false;
+        return;
+      }
 
       //Busca y Genera ultimo numero interno de las facturas
       this.nro_interno = this.parseFloatN(this.ultimaFact[0].nro_control) + 1;
